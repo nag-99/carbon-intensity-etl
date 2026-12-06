@@ -1,0 +1,30 @@
+name: NESO Carbon Intensity ETL Cron
+
+on:
+  schedule:
+    # Runs every 30 minutes at :02 and :32 UTC (offset to avoid top-of-hour spikes)
+    - cron: '2,32 * * * *'
+  workflow_dispatch:
+
+jobs:
+  run-etl:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run ETL Pipeline
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          NESO_USER_AGENT: ${{ secrets.NESO_USER_AGENT }}
+        run: python etl_pipeline.py

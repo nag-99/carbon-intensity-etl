@@ -1,0 +1,6 @@
+requests
+urllib3
+pandas
+numpy
+sqlalchemy
+psycopg2-binary
