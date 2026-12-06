@@ -6,6 +6,9 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util import Retry
 from sqlalchemy import create_engine, text
+from urllib.parse import quote_plus, unquote
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import URL
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 BASE_URL = "https://api.carbonintensity.org.uk"
@@ -54,7 +57,7 @@ def preprocess_intensity_data(raw_daily: dict) -> pd.DataFrame:
     df["Actual (gCO2/kWh)"] = df["Actual (gCO2/kWh)"].fillna(df["Forecast (gCO2/kWh)"])
     df["Hour"] = df["From Time"].dt.hour
     df["Day of Week"] = df["From Time"].dt.day_name()
-    df["Is Weekend"] = df["From Time"].dt.weekday.isin([5, 6]).astype(int)
+    df["Is Weekend"] = df["From Time"].dt.day_of_week.isin([5, 6]).astype(int)
     df["Is Peak"] = np.where(
         (df["Hour"] >= 7) & (df["Hour"] <= 23) & (df["Is Weekend"] == 0),
         "Peak",
@@ -67,8 +70,31 @@ def parse_generation_mix(raw_gen: dict) -> pd.DataFrame:
     return mix_df.rename(columns={"fuel": "Fuel Source", "perc": "Percentage Contribution (%)"})
 
 def load_to_supabase(cleaned_df: pd.DataFrame, mix_df: pd.DataFrame, generation_raw: dict):
-    db_url = os.environ["SUPABASE_DB_URL"]
-    engine = create_engine(db_url, pool_pre_ping=True)
+    raw_url = os.getenv("SUPABASE_DB_URL", "").strip().strip('"').strip("'")
+    if not raw_url or "://" not in raw_url or "@" not in raw_url:
+        raise RuntimeError(
+            f"Invalid SUPABASE_DB_URL (length={len(raw_url)}). "
+            "Must be: postgresql+psycopg2://postgres.<ref>:<password>@<host>:5432/postgres?sslmode=require"
+        )
+
+    _, rest = raw_url.split("://", 1)
+    creds, host_and_db = rest.rsplit("@", 1)
+    user, password = creds.split(":", 1)
+    host_port, db_and_query = host_and_db.split("/", 1)
+    host, port = host_port.split(":", 1)
+    dbname = db_and_query.split("?", 1)[0]
+
+    db_object = URL.create(
+        drivername="postgresql+psycopg2",
+        username=user.strip(),
+        password=unquote(password.strip()),
+        host=host.strip(),
+        port=int(port.strip()),
+        database=dbname.strip(),
+        query={"sslmode": "require"},
+    )
+
+    engine = create_engine(db_object, pool_pre_ping=True)
 
     upsert_intensity = text("""
         INSERT INTO public.fact_carbon_intensity (
@@ -137,7 +163,7 @@ def load_to_supabase(cleaned_df: pd.DataFrame, mix_df: pd.DataFrame, generation_
             conn.execute(
                 text("""
                     INSERT INTO public.etl_pipeline_runs (intensity_rows_processed, mix_rows_processed, status, error_message)
-                    VALUES (0, 0, 'FAILED', :err)s
+                    VALUES (0, 0, 'FAILED', :err)
                 """),
                 {"err": str(e)[:4000]}
             )
