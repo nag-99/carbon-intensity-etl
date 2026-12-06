@@ -2,7 +2,7 @@ name: NESO Carbon Intensity ETL Cron
 
 on:
   schedule:
-    - cron: '2,32 * * * *'
+    - cron: '15 * * * *'
   workflow_dispatch:
 
 jobs:
