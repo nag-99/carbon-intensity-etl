@@ -2,7 +2,6 @@ name: NESO Carbon Intensity ETL Cron
 
 on:
   schedule:
-    # Runs every 30 minutes at :02 and :32 UTC (offset to avoid top-of-hour spikes)
     - cron: '2,32 * * * *'
   workflow_dispatch:
 
