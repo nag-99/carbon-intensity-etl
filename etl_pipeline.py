@@ -109,32 +109,33 @@ def parse_generation_mix(raw_gen: dict) -> pd.DataFrame:
         return pd.DataFrame(columns=["Fuel Source", "Percentage Contribution (%)"])
     return mix_df.rename(columns={"fuel": "Fuel Source", "perc": "Percentage Contribution (%)"})
 
-def load_to_supabase(cleaned_df: pd.DataFrame, mix_df: pd.DataFrame, generation_raw: dict):
-    raw_url = os.getenv("SUPABASE_DB_URL", "").strip().strip('"').strip("'")
-    if not raw_url or "://" not in raw_url or "@" not in raw_url:
-        raise RuntimeError(
-            f"Invalid SUPABASE_DB_URL (length={len(raw_url)}). "
-            "Must be: postgresql+psycopg2://postgres.<ref>:<password>@<host>:5432/postgres?sslmode=require"
+def load_to_supabase(cleaned_df: pd.DataFrame, mix_df: pd.DataFrame, generation_raw: dict, engine=None) -> None:
+    if engine is None:
+        raw_url = os.getenv("SUPABASE_DB_URL", "").strip().strip('"').strip("'")
+        if not raw_url or "://" not in raw_url or "@" not in raw_url:
+            raise RuntimeError(
+                f"Invalid SUPABASE_DB_URL (length={len(raw_url)}). "
+                "Must be: postgresql+psycopg2://postgres.<ref>:<password>@<host>:5432/postgres?sslmode=require"
+            )
+
+        _, rest = raw_url.split("://", 1)
+        creds, host_and_db = rest.rsplit("@", 1)
+        user, password = creds.split(":", 1)
+        host_port, db_and_query = host_and_db.split("/", 1)
+        host, port = host_port.split(":", 1)
+        dbname = db_and_query.split("?", 1)[0]
+
+        db_object = URL.create(
+            drivername="postgresql+psycopg2",
+            username=user.strip(),
+            password=unquote(password.strip()),
+            host=host.strip(),
+            port=int(port.strip()),
+            database=dbname.strip(),
+            query={"sslmode": "require"},
         )
 
-    _, rest = raw_url.split("://", 1)
-    creds, host_and_db = rest.rsplit("@", 1)
-    user, password = creds.split(":", 1)
-    host_port, db_and_query = host_and_db.split("/", 1)
-    host, port = host_port.split(":", 1)
-    dbname = db_and_query.split("?", 1)[0]
-
-    db_object = URL.create(
-        drivername="postgresql+psycopg2",
-        username=user.strip(),
-        password=unquote(password.strip()),
-        host=host.strip(),
-        port=int(port.strip()),
-        database=dbname.strip(),
-        query={"sslmode": "require"},
-    )
-
-    engine = create_engine(db_object, pool_pre_ping=True)
+        engine = create_engine(db_object, pool_pre_ping=True)
 
     upsert_intensity = text("""
     INSERT INTO public.fact_carbon_intensity (
